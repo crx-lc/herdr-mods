@@ -26,6 +26,9 @@ its triggering row and panel fit together in the pinned region. Labels sit above
 full wrapped values; long tokens get invisible wrap opportunities every 24 code
 points. Action arguments and accessible labels keep original strings.
 Options sits immediately below the toolbar in its existing 52px scrolling viewport.
+The Options button's tooltip (only the tooltip) has a second line with the installed version:
+`stamp.js` (`null` in the repository, written by the repository's sync script on install) read by
+`installed.js` `versionLabel`: `Roster 0.0.15 (1d42372)`, or `Roster dev`.
 The folder form sits below its exact machine header/+ (below the toolbar for the
 single-local-machine case), showing target machine, chosen/typed path, verification,
 explicit Create/Open actions and Cancel. It shares the bounded 112px panel surface,
@@ -150,7 +153,7 @@ provenance stays historical. UIA/Narrator remains #28, separate from this candid
 ## Done when
 
 Run exact npm test and node scripts/roster-package.mjs on the repository copy; the
-package allowlist has 57 shipping files. Record baseline/final counts and meaningful
+package allowlist has 59 shipping files. Record baseline/final counts and meaningful
 negative controls. Never install into the owner's live home without separate authority.
 
 On the exact final installed candidate, record SHA/file hashes and Desktop/Core/OS/

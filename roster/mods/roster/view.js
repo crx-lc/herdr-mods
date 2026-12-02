@@ -11,6 +11,8 @@ import { CatalogSource, ProjectIcons } from './catalog-source.js';
 import { registeredGroups, catalogMembership, catalogNotice, machineLabel, sourceText, whyText, darkAppearance } from './project-groups.js';
 import { GitHubData } from './github.js';
 import { projectTotals, projectRepositories, issueList, reasonText as totalReason, utcStamp } from './project-totals.js';
+import INSTALLED from './stamp.js';
+import { versionLabel } from './installed.js';
 
 // One distinct icon per status group, so each reads as its own section.
 export const STATUS_ICONS = Object.freeze({ 'Needs you': 'bell', 'Child needs you': 'bell-dot', Working: 'working', Done: 'check-circle', Idle: 'pause-circle', Offline: 'offline', Stale: 'clock', Unknown: 'help-circle' });
@@ -47,6 +49,9 @@ export function createRosterView(kit, app, options = {}) {
   // A registered project's catalog icon: only a file ProjectIcons wrote, read back and compared, named by its sha256.
   const projectPicture = (sha, size) => image('mods/roster/.cache/icons/' + sha + '.svg').w(size).h(size).flex_none();
   const storage = options.storage ?? (typeof localStorage === 'undefined' ? null : localStorage);
+  // The installed version (stamp.js, written by the repository's sync script; null in a checkout: "Roster dev"),
+  // shown only as the Options button's tooltip's second line.
+  const version = versionLabel(options.stamp !== undefined ? options.stamp : INSTALLED, 'Roster');
   // One Needs you timer for every copy of this class: main.js makes the class once per mod
   // context, so an arrival or reminder sounds once however many copies are open.
   const needsYou = options.needsYou ?? new NeedsYou();
@@ -917,8 +922,8 @@ export function createRosterView(kit, app, options = {}) {
         if (this.triggerHandles.has(key)) element.track_focus(this.triggerHandles.get(key));
         return element;
       };
-      const button = (key, label, activate, { active = false, text = label } = {}) => {
-        const element = click(key, label, activate).h(24).flex_none().tooltip(label);
+      const button = (key, label, activate, { active = false, text = label, tooltip = label } = {}) => {
+        const element = click(key, label, activate).h(24).flex_none().tooltip(tooltip);
         if (active && c.cursor !== key) element.bg(theme.raised);
         const content = labelText(text, 12, active ? theme.accent ?? fg : fg);
         if (active) content.font_semibold();
@@ -988,8 +993,10 @@ export function createRosterView(kit, app, options = {}) {
       const settingsOpen = this.toolsOpen;
       let tools = null;
       const filtered = c.state.coreIds !== null || c.state.contextIds !== null;
-      toolbar.child(button('tools:toggle', (settingsOpen ? 'Hide' : 'Show') + ' filters and Agents slot controls' + (filtered ? ' (filters active)' : ''),
-        cx => { const open = this.beginPanel('options', 'options', 'tools:toggle', cx); this.controls = []; this.toolsOpen = open; cx.notify(); }, { active: settingsOpen || filtered, text: filtered ? 'Options •' : 'Options' }));
+      const optionsLabel = (settingsOpen ? 'Hide' : 'Show') + ' filters and Agents slot controls' + (filtered ? ' (filters active)' : '');
+      toolbar.child(button('tools:toggle', optionsLabel,
+        cx => { const open = this.beginPanel('options', 'options', 'tools:toggle', cx); this.controls = []; this.toolsOpen = open; cx.notify(); },
+        { active: settingsOpen || filtered, text: filtered ? 'Options •' : 'Options', tooltip: optionsLabel + '\n' + version.text }));
       if (!this.reading && this.controller.feed.evidence.admissions?.length) {
         cx.spawn(async cx => { if (this.reading) return; this.reading = true;
           try { if (await this.controller.refresh(p => timerDeadline(cx, p))) cx.notify(); } finally { this.reading = false; } });
