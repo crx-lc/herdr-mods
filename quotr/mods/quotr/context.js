@@ -9,6 +9,8 @@ import { CACHE, LogoCache } from "./logocache.js";
 import { formatStaleDate, formatTime, USER_AGENT } from "./quotes.js";
 import { HistoryStore } from "./history.js";
 import { detectPlatform, openExternal } from "./opener.js";
+import INSTALLED from "./stamp.js";
+import { versionLabel } from "./installed.js";
 
 // The watchlist lives in Herdr's shared state (persisted), so every copy sees one list.
 export const STORE = "quotr.watchlist.v1";
@@ -21,6 +23,8 @@ export const RENAMED_KEYS = [[STORE, "pulse.watchlist.v1"], [LOGO_CHOICES, "puls
 export const HEADERS = { "User-Agent": USER_AGENT, Accept: "application/json" };
 // Below this height the panel draws the one-line band.
 export const BAND_HEIGHT = 72;
+// The installed version for the Details dialog's footer: "Quotr 1.0.6 (1d42372)", or "Quotr dev" in a checkout.
+export const VERSION = versionLabel(INSTALLED, "Quotr");
 export const LOGO = "mods/quotr/icon.svg";
 // A row's price from pre-market or after hours: a sunrise or a moon beside it (Quotr's own icons).
 export const SESSION_ICONS = { pre: "mods/quotr/sunrise.svg", post: "mods/quotr/moon.svg" };

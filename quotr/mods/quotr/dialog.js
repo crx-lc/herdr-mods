@@ -12,7 +12,7 @@ import { HistoryStore, RANGES, RANGE_SPECS, formatDay, sourceName } from "./hist
 import { relativeVolume } from "./relvolume.js";
 import { UTC_ZONE, formatPointTime } from "./readout.js";
 import { SESSION_NAMES, sessionBands } from "./extended.js";
-import { HEADERS, HISTORY } from "./context.js";
+import { HEADERS, HISTORY, VERSION } from "./context.js";
 
 export class DialogParts {
   // The dialog's range selector and its history requests.
@@ -311,7 +311,11 @@ export class DialogParts {
       .child(div().text_size(11).text_color(t.dim).child(asOf))
       // The "Pulse for Mac" card is removed from the dialog.
       .when(Boolean(q.error), (el) => el.child(div().text_size(11).text_color(t.blocked).child(`Cached quote · ${q.error}`)))
-      // "Logo by … ↗ · Source: Auto · …": the credit and the per-ticker choice together.
-      .children(this.logoChoice(q.symbol, t));
+      // The footer: "Logo by … ↗ · Change" (the credit and the per-ticker choice), and at its right
+      // end, small and dim, the installed version (its commit and install time in the tooltip).
+      .child(h_flex().id("quotr-detail-footer").items_center().gap(8)
+        .child(div().flex_1().min_w(0).children(this.logoChoice(q.symbol, t)))
+        .child(div().id("quotr-version").flex_none().text_size(10.5).text_color(t.dim).tooltip(VERSION.tip)
+          .accessibility_label(VERSION.tip).child(VERSION.text)));
   }
 }

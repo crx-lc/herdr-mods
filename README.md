@@ -87,7 +87,9 @@ shallow one it says its count is a lower bound.
 - **The stamp** is `stamp.js` in the installed mod: name, version, full commit, a `sha256` digest
   of the installed files (Herdr's runtime files, `.cache/` and the stamp itself left out) and the
   time. The next install replaces it; `status` and `pull` never compare or copy it, and `--prune`
-  never removes it, so a placeholder `stamp.js` in the repository never reaches the live copy.
+  never removes it, so a placeholder `stamp.js` in the repository never reaches the live copy. A
+  mod shows its version by importing `stamp.js`; the repository's copy is that placeholder (`null`),
+  so a copy run from a checkout, or copied by hand, says `dev`.
 - **The ledger** gets one JSON line per install: time, mod, version, commit, digest, the previous
   version and commit (from the stamp it replaced), and the backup folder of the files it replaced
   (`null` when it replaced none). It lives beside the backups: `.backups/ledger.jsonl` in this

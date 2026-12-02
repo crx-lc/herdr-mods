@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { LEDGER, STAMP, compare, copyOver, digestOf, listFiles, liveHome, readLedger, readStamp, repoVersion, run } from "./sync.mjs";
 
 function tree(files) {
@@ -280,6 +280,15 @@ test("end to end on a scratch git repository: the counted version is stamped; an
   assert.equal(run({ ...base, command: "install" }), 2);
   assert.equal(s.read(base.liveDir, "main.js"), "2");
   assert.equal(readStamp(base.liveDir).version, "2.1.1");
+});
+
+test("the stamp an install writes is a module a mod can import, and Quotr's label reads it", async () => {
+  const s = setup({ "main.js": "x" }, null);
+  assert.equal(run({ ...s.base, command: "install" }), 0);
+  const imported = (await import(pathToFileURL(path.join(s.base.liveDir, STAMP)).href)).default;
+  assert.deepEqual(imported, readStamp(s.base.liveDir));
+  const { versionLabel } = await import("../quotr/mods/quotr/installed.js");
+  assert.equal(versionLabel(imported, "Quotr").text, "Quotr 1.0.3 (aaaaaaa)");
 });
 
 // --- scripts/typecheck.mjs: which TypeScript diagnostics count ---

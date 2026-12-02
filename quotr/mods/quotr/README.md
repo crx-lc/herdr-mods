@@ -144,7 +144,9 @@ Compared with Pulse at `99f70b2c`:
 ## Installing and updating
 
 With an agent: the prompt under [Install](#install); ask the same again to update. From a clone of this repository: `node scripts/sync.mjs install quotr` (see the [root README](../../../README.md)),
-or copy this folder to `~/.config/herdr-app/mods/quotr/`. Then
+or copy this folder to `~/.config/herdr-app/mods/quotr/`. The installed version shows at the
+right end of the Details dialog's last line, `Quotr 1.0.6 (1d42372)`; the sync script writes it
+into `stamp.js` when it installs, and a copy installed any other way says `Quotr dev`. Then
 `herdr-app check ~/.config/herdr-app/mods/quotr` and open it as a panel:
 `herdr-app do pane.split '{"direction":"right","mod":"quotr"}'`.
 
