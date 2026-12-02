@@ -11,7 +11,8 @@ Mods for the Herdr desktop app, one folder per mod. Read `README.md` first, and 
   preview.png      a screenshot of the running mod
   mods/<mod>/      what gets installed: main.js, mod.json, modules, assets, README.md, notices
     .tests/        node:test files (a hidden folder: Herdr never loads it)
-scripts/sync.mjs   status | install | pull between this repo and the live Herdr home
+scripts/sync.mjs   status | install | pull | ledger between this repo and the live Herdr home
+scripts/version.mjs  each mod's version, counted from git (the factory's script, copied unchanged)
 ```
 
 A mod is self-contained: everything it needs is inside `mods/<mod>/`, because installing it is

@@ -41,6 +41,7 @@ mod's folder there, or let the script do it:
 node scripts/sync.mjs status  quotr    # what differs between this repo and the live mod
 node scripts/sync.mjs install quotr    # repo → live: copy new and changed files
 node scripts/sync.mjs pull    quotr    # live → repo: bring back changes made in the live copy
+node scripts/sync.mjs ledger  [quotr]  # every stamped install, newest first
 herdr-app check ~/.config/herdr-app/mods/quotr
 ```
 
@@ -55,6 +56,8 @@ pull are one-way copies, not merges, and **overwrite differing files at the dest
   them, for example after a file was deleted from the repo: `node scripts/sync.mjs install quotr --prune`.
 - Herdr's runtime files (`gpui-kit.d.ts`, `jsconfig.json`) and a mod's `.cache/` are never
   copied, overwritten or removed.
+- `install` installs only a committed mod and stamps its version into the live copy and a ledger:
+  see [What an install records](#what-an-install-records).
 
 Herdr reloads a mod as soon as one of its files is saved. To show a mod as a panel: `herdr-app do pane.split '{"direction":"right","mod":"quotr"}'`.
 
@@ -73,6 +76,43 @@ npm run version     # every mod's version at HEAD, and whether its folder has un
 `scripts/version.mjs` is the factory's version script, copied here unchanged; run it with `--help`
 for its options (`--at <commit>`, `--deliverable <name>`, `--json`). It needs a full clone: in a
 shallow one it says its count is a lower bound.
+
+### What an install records
+
+`node scripts/sync.mjs install <mod>` counts the mod's version at this checkout's `HEAD` and stamps it:
+
+- **It refuses a dirty tree.** If the mod's folder has uncommitted or untracked changes, nothing is
+  installed: commit first. It also refuses when the version can't be counted (the mod isn't a
+  deliverable in `project.json`) or is only a lower bound (a shallow clone).
+- **The stamp** is `stamp.js` in the installed mod: name, version, full commit, a `sha256` digest
+  of the installed files (Herdr's runtime files, `.cache/` and the stamp itself left out) and the
+  time. The next install replaces it; `status` and `pull` never compare or copy it, and `--prune`
+  never removes it, so a placeholder `stamp.js` in the repository never reaches the live copy.
+- **The ledger** gets one JSON line per install: time, mod, version, commit, digest, the previous
+  version and commit (from the stamp it replaced), and the backup folder of the files it replaced
+  (`null` when it replaced none). It lives beside the backups: `.backups/ledger.jsonl` in this
+  repository, or `$HERDR_MODS_BACKUPS/ledger.jsonl`. Set `HERDR_MODS_BACKUPS` to the same folder in
+  every clone or worktree you install from to keep one history.
+
+`status <mod>` prints the repository's version beside the installed one, and says when the installed
+files no longer match the stamp's digest (someone edited the live copy). `ledger [<mod>]` prints the
+history, newest first.
+
+**Going back to the previous version:** take the previous commit from the newest ledger entry
+(`was 1.0.5 (abc1234)`, the full id on the line below it), install from a clean checkout of it, and
+return:
+
+```
+node scripts/sync.mjs ledger quotr
+git switch --detach <previous commit>
+node scripts/sync.mjs install quotr --prune   # --prune also removes files the newer version added
+git switch -
+```
+
+That stamps the old version again and adds a ledger line. The backup folder named in the entry holds
+the exact files that install overwrote or removed, for anything the live copy had that git didn't.
+An entry that says `was no stamp` replaced a copy installed before versions: its backup folder is
+the only record of what was there.
 
 ## Tests
 
