@@ -8,7 +8,6 @@ import * as spark from "../../sparkline.js";
 import * as history from "../../history.js";
 import * as widths from "../../widths.js";
 import * as relvolume from "../../relvolume.js";
-import { versionLabel } from "../../installed.js";
 export function element(kind = "div") {
   const target = { kind, nodes: [], calls: [] };
   const proxy = new Proxy(target, { get(o, key) {
@@ -25,8 +24,8 @@ export function element(kind = "div") {
 export const viewport = { size: { width: 1280, height: 820 } };
 // The dialog's history cache: a test puts a loaded period in `entry` (HistoryStore.peek's shape).
 export const historyStub = { entry: null };
-// The installed stamp (stamp.js) the views see: null is a checkout ("dev"); set it before views().
-export const stampStub = { value: null };
+// The installed version the dialog sees (context.js INSTALLED): label null until read, then { text, tip }.
+export const installedStub = { label: null };
 export function walk(tree) {
   return tree && typeof tree === "object" ? [tree, ...(tree.nodes ?? []).flatMap(walk)] : tree == null ? [] : [tree];
 }
@@ -47,7 +46,7 @@ export async function views() {
     Input: { new: () => element("input") }, INTERVAL_MS: 60_000,
     // A Popup's trigger is a constructor argument; recorded as its first node so walk() reaches it.
     Popup: { new: (id, trigger) => element("popup").popup(id).child(trigger) },
-    brand: () => "brand", stamp: () => "12:00", LOGO: "sample.svg", VERSION: versionLabel(stampStub.value, "Quotr"),
+    brand: () => "brand", stamp: () => "12:00", LOGO: "sample.svg", INSTALLED: installedStub,
     LogoParts: class {}, DialogParts: class {},
   };
   const load = async (name, className) => {

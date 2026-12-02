@@ -87,7 +87,9 @@ shallow one it says its count is a lower bound.
 - **The stamp** is `stamp.json` in the installed mod, plain JSON: name, version, full commit, a
   `sha256` digest of the installed files (Herdr's runtime files, `.cache/` and the stamp itself left
   out) and the time. The next install replaces it; `status` and `pull` never compare or copy it, and
-  `--prune` never removes it. The repository carries no stamp.
+  `--prune` never removes it. The repository carries no stamp. A mod reads its own `stamp.json`
+  as text through Herdr's `readTextFile` and parses it as data, never imports or runs it: a
+  missing, unreadable, oversized or malformed stamp reads as `dev`, and the mod works as before.
 - **All or nothing.** Before the live mod changes, install prepares everything it will write: the
   backups folder, the ledger (opened for append), the new stamp (computed, and written whole to a
   hidden `.stamp.json.tmp` that is then renamed over `stamp.json`), and it keeps the previous stamp.

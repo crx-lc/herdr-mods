@@ -34,6 +34,7 @@ export default class Quotr extends View {
       this.extPending = false;
       this.extError = null;
       if (!isCryptoPair(this.detail.symbol) && this.detail.hasPrePost === true) this.loadExtended(cx);
+      this.loadVersion(cx);
       return;
     }
     this.size = null;
