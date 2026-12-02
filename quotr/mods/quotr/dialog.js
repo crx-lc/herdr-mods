@@ -12,7 +12,7 @@ import { HistoryStore, RANGES, RANGE_SPECS, formatDay, sourceName } from "./hist
 import { relativeVolume } from "./relvolume.js";
 import { UTC_ZONE, formatPointTime } from "./readout.js";
 import { SESSION_NAMES, sessionBands } from "./extended.js";
-import { HEADERS, HISTORY } from "./context.js";
+import { HEADERS, HISTORY, INSTALLED } from "./context.js";
 
 export class DialogParts {
   // The dialog's range selector and its history requests.
@@ -225,6 +225,22 @@ export class DialogParts {
     ];
   }
 
+  // The installed version for the footer: read once (shared by every copy), raced against GPUI's timer so
+  // a read that never answers can't hold it; a failure or timeout reads as dev. Awaits before notifying,
+  // since cx.spawn runs its task at once.
+  loadVersion(cx) {
+    if (INSTALLED.label) return;
+    cx.spawn(async (cx) => {
+      await null;
+      await INSTALLED.load((promise) => new Promise((resolve, reject) => {
+        let done = false;
+        cx.timer.after(2000, () => { if (!done) { done = true; reject(new Error("timeout")); } });
+        promise.then((v) => { if (!done) { done = true; resolve(v); } }, (e) => { if (!done) { done = true; reject(e); } });
+      }));
+      cx.notify();
+    });
+  }
+
   // The dialog a row opens: the day's chart, its range and the session.
   detailView(t) {
     const q = this.detail;
@@ -311,7 +327,11 @@ export class DialogParts {
       .child(div().text_size(11).text_color(t.dim).child(asOf))
       // The "Pulse for Mac" card is removed from the dialog.
       .when(Boolean(q.error), (el) => el.child(div().text_size(11).text_color(t.blocked).child(`Cached quote · ${q.error}`)))
-      // "Logo by … ↗ · Source: Auto · …": the credit and the per-ticker choice together.
-      .children(this.logoChoice(q.symbol, t));
+      // The footer: "Logo by … ↗ · Change" (the credit and the per-ticker choice), and at its right
+      // end, small and dim, the installed version (its commit and install time in the tooltip), once read.
+      .child(h_flex().id("quotr-detail-footer").items_center().gap(8)
+        .child(div().flex_1().min_w(0).children(this.logoChoice(q.symbol, t)))
+        .when(Boolean(INSTALLED.label), (el) => el.child(div().id("quotr-version").flex_none().text_size(10.5).text_color(t.dim)
+          .tooltip(INSTALLED.label.tip).accessibility_label(INSTALLED.label.tip).child(INSTALLED.label.text))));
   }
 }
