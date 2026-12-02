@@ -371,6 +371,75 @@ test("real failures, not injected: an unwritable ledger, a blocked stamp destina
   assert.deepEqual(snapshot(s.base.liveDir), live);
 });
 
+// --- the ledger line: whole, or not at all ---
+const OLD_LEDGER = `${JSON.stringify({ time: "2026-11-01T00:00:00.000Z", mod: "demo", version: "1.0.2", commit: "c".repeat(40) })}\n`;
+// fs.writeSync's shape, misbehaving on purpose: it really writes, then stops or throws.
+const partialThenThrow = (bytes) => (fd, buf, off, len, pos) => {
+  fs.writeSync(fd, buf, off, Math.min(len, bytes), pos);
+  throw Object.assign(new Error("EIO: i/o error, write"), { code: "EIO" });
+};
+const shortWrites = (chunk) => (fd, buf, off, len, pos) => fs.writeSync(fd, buf, off, Math.min(len, chunk), pos);
+const stallsAfter = (bytes) => { let calls = 0; return (fd, buf, off, len, pos) => (calls++ ? 0 : fs.writeSync(fd, buf, off, Math.min(len, bytes), pos)); };
+
+test("a ledger write that puts some characters and then fails is cut back: the ledger is byte for byte as it was", () => {
+  for (const existing of [true, false]) {
+    for (const [what, writeSync] of [["partial, then throws", partialThenThrow(19)], ["stops making progress", stallsAfter(19)]]) {
+      const s = setup({ "main.js": "new", "added.js": "a" }, { "main.js": "old", [STAMP]: PREVIOUS });
+      const ledgerFile = path.join(s.base.backupRoot, LEDGER);
+      if (existing) fs.writeFileSync(ledgerFile, OLD_LEDGER);
+      const live = snapshot(s.base.liveDir);
+      const label = `${existing ? "existing" : "new"} ledger, ${what}`;
+      assert.equal(run({ ...s.base, command: "install", writeSync }), 1, label);
+      if (existing) assert.equal(fs.readFileSync(ledgerFile, "utf8"), OLD_LEDGER, `${label}: byte for byte`);
+      else assert.equal(fs.existsSync(ledgerFile), false, `${label}: the ledger it created is gone`);
+      assert.deepEqual(snapshot(s.base.liveDir), live, `${label}: live mod as it was`);
+      assert.ok(s.out.some((l) => /^ERR install failed at "append to the ledger"/.test(l)), label);
+      assert.ok(s.out.some((l) => /^ERR the live mod is back as it was/.test(l)), `${label}: ${s.out.join(" | ")}`);
+      assert.ok(!s.out.some((l) => /^stamped/.test(l)), `${label}: never reported as recorded`);
+    }
+  }
+});
+
+test("short writes go on until the whole line is written, and only then is the install reported", () => {
+  for (const existing of [true, false]) {
+    const s = setup({ "main.js": "new" }, { "main.js": "old" });
+    const ledgerFile = path.join(s.base.backupRoot, LEDGER);
+    if (existing) fs.writeFileSync(ledgerFile, OLD_LEDGER);
+    let calls = 0;
+    const seven = shortWrites(7);
+    assert.equal(run({ ...s.base, command: "install", writeSync: (...a) => { calls++; return seven(...a); } }), 0);
+    assert.ok(calls > 10, "it took many short writes");
+    const text = fs.readFileSync(ledgerFile, "utf8");
+    if (existing) assert.ok(text.startsWith(OLD_LEDGER), "the old lines are untouched");
+    const { entries, bad } = readLedger(ledgerFile);
+    assert.equal(bad, 0);
+    assert.equal(entries.at(-1).version, "1.0.3");
+    assert.equal(entries.at(-1).digest, readStamp(s.base.liveDir).digest);
+    assert.ok(text.endsWith("\n"));
+    assert.ok(s.out.some((l) => /^stamped demo 1\.0\.3/.test(l)));
+  }
+});
+
+test("an old damaged ledger never blocks an install: a cut-off last line is skipped with a note, the new one starts its own line", () => {
+  const s = setup({ "main.js": "new" }, { "main.js": "old" });
+  const ledgerFile = path.join(s.base.backupRoot, LEDGER);
+  fs.writeFileSync(ledgerFile, `${OLD_LEDGER}{"time":"2026-11-02T00:00:00.000Z","mod":"de`);
+  assert.equal(run({ ...s.base, command: "install" }), 0);
+  const { entries, bad } = readLedger(ledgerFile);
+  assert.equal(bad, 1, "the fragment");
+  assert.deepEqual(entries.map((e) => e.version), ["1.0.2", "1.0.3"]);
+  s.out.length = 0;
+  assert.equal(run({ ...s.base, command: "ledger" }), 0);
+  assert.ok(s.out.includes("  1 line(s) that are not entries were skipped"));
+  assert.ok(s.out.some((l) => /demo 1\.0\.3 \(aaaaaaa\)/.test(l)));
+  // A rollback on such a ledger also leaves it exactly as it was.
+  const before = fs.readFileSync(ledgerFile, "utf8") + "{\"cut";
+  fs.writeFileSync(ledgerFile, before);
+  fs.writeFileSync(path.join(s.base.repoDir, "main.js"), "newer");
+  assert.equal(run({ ...s.base, command: "install", writeSync: partialThenThrow(5) }), 1);
+  assert.equal(fs.readFileSync(ledgerFile, "utf8"), before);
+});
+
 test("the stamp is computed before the copy and matches what the install leaves; the temporary file never shows", () => {
   const s = setup({ "main.js": "new", "lib/a.js": "a" }, { "main.js": "old", "local.js": "kept", "gone.js": "g" });
   assert.equal(run({ ...s.base, command: "install" }), 0);

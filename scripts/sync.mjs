@@ -18,8 +18,8 @@
 // refuses when the mod's folders have uncommitted changes: a dirty tree is never stamped as a clean
 // version. It writes STAMP (JSON: name, version, commit, a digest of the installed files, the time)
 // into the live mod, replacing the one there, and appends one line to LEDGER beside the backups.
-// Before the live mod changes it prepares all of that: the backups root and the ledger (opened for
-// append), the stamp computed and written whole to a temporary file beside it, the previous stamp
+// Before the live mod changes it prepares all of that: the backups root and the ledger (opened to
+// write at its end), the stamp computed and written whole to a temporary file beside it, the previous stamp
 // kept. If any later step fails, it puts the previous files and stamp back and says so. No command
 // compares, copies or prunes STAMP; the repository carries none, so a mod copied from it says "dev".
 import fs from "node:fs";
@@ -167,7 +167,7 @@ function reportVersions({ mod, liveDir, live, version, log }) {
  * `version(mod)` gives the mod's version at the checkout's HEAD ({ version, commit, short, clean,
  * changes, complete }, as scripts/version.mjs counts it) or throws.
  */
-export function run({ command, mod, prune = false, repoDir, liveDir, backupRoot, version, log = console.log, fail = console.error, now = new Date(), fault = () => {} }) {
+export function run({ command, mod, prune = false, repoDir, liveDir, backupRoot, version, log = console.log, fail = console.error, now = new Date(), fault = () => {}, writeSync = fs.writeSync }) {
   if (!COMMANDS.includes(command)) { fail(`unknown command: ${command}\n${USAGE}`); return 2; }
   if (command === "ledger" && !mod) return printLedger({ backupRoot, log });
   if (!mod || !/^[a-z0-9][a-z0-9-]{0,40}$/.test(mod)) { fail(USAGE); return 2; }
@@ -189,7 +189,7 @@ export function run({ command, mod, prune = false, repoDir, liveDir, backupRoot,
     if (!v) { fail(`not installed: the version of ${mod} can't be counted (${counted.error})`); return 2; }
     if (!v.clean) { fail(`not installed: ${mod} has ${v.changes} uncommitted change(s) in its folders; commit them first (a dirty tree is never stamped as a clean version)`); return 2; }
     if (v.complete === false) { fail(`not installed: this is a shallow clone, so ${v.version} is only a lower bound; run git fetch --unshallow first`); return 2; }
-    return installMod({ mod, prune, repoDir, liveDir, backupRoot, live, diff, v, log, fail, now, fault });
+    return installMod({ mod, prune, repoDir, liveDir, backupRoot, live, diff, v, log, fail, now, fault, writeSync });
   }
   // pull: live → repo, as before.
   const added = diff.onlyTo; // new in the repo
@@ -212,14 +212,15 @@ export function run({ command, mod, prune = false, repoDir, liveDir, backupRoot,
 
 /**
  * install, as one undoable step. Prepared before the live mod changes: the backups root, the ledger
- * opened for append, the live folder, the stamp computed and written whole to STAMP_TEMP, the previous
+ * opened read-write at its end, the live folder, the stamp computed and written whole to STAMP_TEMP, the previous
  * stamp's text kept. Then: back up what will be overwritten or pruned, copy, prune, rename the stamp into
  * place, append the ledger line. If any step fails, every change is undone (copied files removed or
  * restored from the backup, pruned files restored, the previous stamp put back, a ledger line cut off, a
  * folder this install created removed) and the exit code is 1. `fault(step, file?)` runs before each write
- * so tests can make it fail.
+ * so tests can make it fail; `writeSync` (fs.writeSync's shape) writes the ledger line, so tests can make
+ * that write partial.
  */
-function installMod({ mod, prune, repoDir, liveDir, backupRoot, live, diff, v, log, fail, now, fault }) {
+function installMod({ mod, prune, repoDir, liveDir, backupRoot, live, diff, v, log, fail, now, fault, writeSync }) {
   const ledgerFile = path.join(backupRoot, LEDGER);
   const stampFile = path.join(liveDir, STAMP), tempFile = path.join(liveDir, STAMP_TEMP);
   const pruned = prune ? diff.onlyTo : [];
@@ -239,8 +240,11 @@ function installMod({ mod, prune, repoDir, liveDir, backupRoot, live, diff, v, l
     if (!fs.existsSync(backupRoot)) { fs.mkdirSync(backupRoot, { recursive: true }); done.backupRoot = true; }
     step = "open the ledger";
     fault("ledger-open");
+    // Opened read-write, not for append: Windows can't truncate a handle opened for append, and the undo
+    // must be able to cut a partly written line back. Created empty first when missing.
     done.ledgerCreated = !fs.existsSync(ledgerFile);
-    done.fd = fs.openSync(ledgerFile, "a");
+    if (done.ledgerCreated) fs.closeSync(fs.openSync(ledgerFile, "wx"));
+    done.fd = fs.openSync(ledgerFile, "r+");
     done.ledgerSize = fs.fstatSync(done.fd).size;
     step = "create the live mod's folder";
     fault("live-root");
@@ -278,7 +282,7 @@ function installMod({ mod, prune, repoDir, liveDir, backupRoot, live, diff, v, l
       previousVersion: was?.version ?? null, previousCommit: was?.commit ?? null, backup };
     fault("ledger-append");
     done.ledgerWritten = true;
-    fs.writeSync(done.fd, `${JSON.stringify(entry)}\n`);
+    appendLine(done.fd, done.ledgerSize, `${JSON.stringify(entry)}\n`, writeSync);
   } catch (error) {
     const problems = undoInstall({ liveDir, backupRoot, ledgerFile, stampFile, tempFile, backup, previousText, diff, done });
     fail(`install failed at "${step}": ${error?.message ?? error}`);
@@ -298,6 +302,26 @@ function installMod({ mod, prune, repoDir, liveDir, backupRoot, live, diff, v, l
   }
   log(`stamped ${mod} ${record.version} (${record.short})${was ? `, replacing ${was.version} (${short(was.commit)})` : ""}; recorded in ${ledgerFile}`);
   return 0;
+}
+
+/**
+ * Writes `line` at the ledger's end (`size`), whole: a short write goes on with the rest; a write that makes
+ * no progress or throws is a failure (the undo then cuts the file back to `size`). An old ledger whose last
+ * line was cut short gets a newline first, so the new line is never glued to a fragment.
+ */
+export function appendLine(fd, size, line, writeSync = fs.writeSync) {
+  let text = line;
+  if (size > 0) {
+    const last = Buffer.alloc(1);
+    if (fs.readSync(fd, last, 0, 1, size - 1) === 1 && last[0] !== 0x0a) text = `\n${line}`;
+  }
+  const bytes = Buffer.from(text, "utf8");
+  let written = 0;
+  while (written < bytes.length) {
+    const n = writeSync(fd, bytes, written, bytes.length - written, size + written);
+    if (!(n > 0)) throw new Error(`the ledger write stopped after ${written} of ${bytes.length} bytes`);
+    written += n;
+  }
 }
 
 /** Undoes what installMod did, newest first. Returns what could not be undone (empty when all was). */

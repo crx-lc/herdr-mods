@@ -91,11 +91,14 @@ shallow one it says its count is a lower bound.
   as text through Herdr's `readTextFile` and parses it as data, never imports or runs it: a
   missing, unreadable, oversized or malformed stamp reads as `dev`, and the mod works as before.
 - **All or nothing.** Before the live mod changes, install prepares everything it will write: the
-  backups folder, the ledger (opened for append), the new stamp (computed, and written whole to a
+  backups folder, the ledger (opened to write at its end), the new stamp (computed, and written whole to a
   hidden `.stamp.json.tmp` that is then renamed over `stamp.json`), and it keeps the previous stamp.
   If any later step fails (backup, copy, prune, stamp, ledger), it puts the replaced and pruned
   files back from the backup it just made, removes the files it added, restores the previous stamp,
   cuts off a half-written ledger line, removes a folder it created, says so and exits with 1.
+  The ledger line is reported only once every byte of it is written (a short write goes on with the
+  rest). A ledger whose last line was cut short (by a crash, say) doesn't block an install: the new
+  line starts on its own line, and `ledger` skips the fragment with a note.
 - **The ledger** gets one JSON line per install: time, mod, version, commit, digest, the previous
   version and commit (from the stamp it replaced), and the backup folder of the files it replaced
   (`null` when it replaced none). It lives beside the backups: `.backups/ledger.jsonl` in this
