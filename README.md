@@ -29,6 +29,7 @@ Each mod is its own folder, laid out the way Herdr shares mods, so it can be cop
   mods/<mod>/      the mod: main.js, mod.json, modules, assets, README, notices
     .tests/        its tests (hidden, so Herdr never loads them)
 scripts/sync.mjs   compare or copy a mod between this repo and the live Herdr app
+scripts/version.mjs  each mod's version, counted from git
 ```
 
 ## Working from a clone
@@ -57,13 +58,29 @@ pull are one-way copies, not merges, and **overwrite differing files at the dest
 
 Herdr reloads a mod as soon as one of its files is saved. To show a mod as a panel: `herdr-app do pane.split '{"direction":"right","mod":"quotr"}'`.
 
+## Versions
+
+Nobody types a mod's version: it is counted from git. Each mod is a deliverable in `project.json`
+(its name, its folders, its tag prefix). Its version is the highest milestone tag `<prefix>X.Y.Z`
+reachable from the commit, plus the commits since that tag that changed the mod's folder:
+`X.Y.<Z + count>`. With no milestone tag yet it is `0.0.<count>`. It is shown with the short commit,
+for example `quotr 1.0.6 (1d42372)`.
+
+```
+npm run version     # every mod's version at HEAD, and whether its folder has uncommitted changes
+```
+
+`scripts/version.mjs` is the factory's version script, copied here unchanged; run it with `--help`
+for its options (`--at <commit>`, `--deliverable <name>`, `--json`). It needs a full clone: in a
+shallow one it says its count is a lower bound.
+
 ## Tests
 
 ```
 npm test
 ```
 
-Runs every mod's `.tests` and the sync script's tests with Node's built-in test runner. It needs
+Runs every mod's `.tests` and the scripts' tests (sync, version) with Node's built-in test runner. It needs
 Node 22 or later (the test script uses glob patterns, which older versions don't expand). The same
 tests run on GitHub for pushes to main and pull requests, on Linux with Node 22 and the current
 LTS, and on Windows with Node 22.

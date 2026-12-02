@@ -8,6 +8,10 @@
   "repos": [
     { "name": "crx-lc/herdr-mods", "verify": "npm test" }
   ],
+  "deliverables": [
+    { "name": "quotr", "folders": ["quotr"], "tagPrefix": "quotr-v" },
+    { "name": "roster", "folders": ["roster"], "tagPrefix": "roster-v" }
+  ],
   "herdr": { "spaceName": "Herdr Mods" },
   "presentation": {
     "icon": { "path": "project-icon.svg", "version": 1 },
