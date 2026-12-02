@@ -84,12 +84,16 @@ shallow one it says its count is a lower bound.
 - **It refuses a dirty tree.** If the mod's folder has uncommitted or untracked changes, nothing is
   installed: commit first. It also refuses when the version can't be counted (the mod isn't a
   deliverable in `project.json`) or is only a lower bound (a shallow clone).
-- **The stamp** is `stamp.js` in the installed mod: name, version, full commit, a `sha256` digest
-  of the installed files (Herdr's runtime files, `.cache/` and the stamp itself left out) and the
-  time. The next install replaces it; `status` and `pull` never compare or copy it, and `--prune`
-  never removes it, so a placeholder `stamp.js` in the repository never reaches the live copy. A
-  mod shows its version by importing `stamp.js`; the repository's copy is that placeholder (`null`),
-  so a copy run from a checkout, or copied by hand, says `dev`.
+- **The stamp** is `stamp.json` in the installed mod, plain JSON: name, version, full commit, a
+  `sha256` digest of the installed files (Herdr's runtime files, `.cache/` and the stamp itself left
+  out) and the time. The next install replaces it; `status` and `pull` never compare or copy it, and
+  `--prune` never removes it. The repository carries no stamp.
+- **All or nothing.** Before the live mod changes, install prepares everything it will write: the
+  backups folder, the ledger (opened for append), the new stamp (computed, and written whole to a
+  hidden `.stamp.json.tmp` that is then renamed over `stamp.json`), and it keeps the previous stamp.
+  If any later step fails (backup, copy, prune, stamp, ledger), it puts the replaced and pruned
+  files back from the backup it just made, removes the files it added, restores the previous stamp,
+  cuts off a half-written ledger line, removes a folder it created, says so and exits with 1.
 - **The ledger** gets one JSON line per install: time, mod, version, commit, digest, the previous
   version and commit (from the stamp it replaced), and the backup folder of the files it replaced
   (`null` when it replaced none). It lives beside the backups: `.backups/ledger.jsonl` in this

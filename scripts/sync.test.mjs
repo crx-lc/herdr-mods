@@ -5,8 +5,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { LEDGER, STAMP, compare, copyOver, digestOf, listFiles, liveHome, readLedger, readStamp, repoVersion, run } from "./sync.mjs";
+import { fileURLToPath } from "node:url";
+import { LEDGER, STAMP, STAMP_TEMP, compare, copyOver, digestOf, listFiles, liveHome, readLedger, readStamp, repoVersion, run } from "./sync.mjs";
 
 function tree(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "herdr-mods-sync-"));
@@ -116,13 +116,14 @@ test("pull brings live changes back, backing up the repo's versions; refuses whe
 const ledgerOf = (s) => readLedger(path.join(s.base.backupRoot, LEDGER));
 
 test("install stamps the live mod: name, version, commit, digest of the installed files, time", () => {
-  const s = setup({ "main.js": "new", "lib/a.js": "a", [STAMP]: "export default null;\n" }, { "main.js": "old", ".cache/x": "c" });
+  const s = setup({ "main.js": "new", "lib/a.js": "a", [STAMP]: "{\"version\":\"9.9.9\",\"commit\":\"fffffff\"}" }, { "main.js": "old", ".cache/x": "c" });
   assert.equal(run({ ...s.base, command: "install" }), 0);
   const stamp = readStamp(s.base.liveDir);
   assert.deepEqual(stamp, { name: "demo", version: "1.0.3", commit: CLEAN.commit, short: "aaaaaaa", digest: digestOf(s.base.liveDir), installedAt: "2026-11-17T19:00:05.000Z" });
   assert.match(stamp.digest, /^sha256:[0-9a-f]{64}$/);
-  assert.match(s.read(s.base.liveDir, STAMP), /^\/\/ .*\nexport default \{.*\};\n$/);
-  assert.equal(readStamp(s.base.repoDir), null, "the repo's placeholder is not a stamp and is never copied over it");
+  assert.deepEqual(JSON.parse(s.read(s.base.liveDir, STAMP)), stamp, "plain JSON data");
+  assert.equal(s.has(s.base.liveDir, STAMP_TEMP), false, "no temporary file left");
+  assert.equal(readStamp(s.base.repoDir).version, "9.9.9", "a stamp in the repo is never copied over the live one");
   assert.ok(s.out.some((l) => /^stamped demo 1\.0\.3 \(aaaaaaa\);/.test(l)));
   const { entries } = ledgerOf(s);
   assert.deepEqual(entries, [{ time: "2026-11-17T19:00:05.000Z", mod: "demo", version: "1.0.3", commit: CLEAN.commit, digest: stamp.digest,
@@ -155,7 +156,7 @@ test("status of a mod with no stamp, a damaged stamp, or a version that can't be
   assert.equal(run({ ...s.base, command: "status", version: () => { throw new Error("no deliverable demo"); } }), 0);
   assert.ok(s.out.includes("repo version:      unknown (no deliverable demo)"));
   assert.ok(s.out.some((l) => /^installed version: none \(no stamp/.test(l)));
-  fs.writeFileSync(path.join(s.base.liveDir, STAMP), "export default {broken;\n");
+  fs.writeFileSync(path.join(s.base.liveDir, STAMP), "{broken");
   s.out.length = 0;
   run({ ...s.base, command: "status" });
   assert.ok(s.out.some((l) => /^installed version: unreadable/.test(l)));
@@ -202,12 +203,12 @@ test("install refuses a dirty tree, a version it can't count and a shallow clone
 });
 
 test("pull and --prune never touch the stamp on either side", () => {
-  const s = setup({ "main.js": "repo", [STAMP]: "export default null;\n" }, null);
+  const s = setup({ "main.js": "repo", [STAMP]: "{\"version\":\"9.9.9\",\"commit\":\"fffffff\"}" }, null);
   assert.equal(run({ ...s.base, command: "install" }), 0);
   const stamped = s.read(s.base.liveDir, STAMP);
   fs.writeFileSync(path.join(s.base.liveDir, "main.js"), "live");
   assert.equal(run({ ...s.base, command: "pull", prune: true }), 0);
-  assert.equal(s.read(s.base.repoDir, STAMP), "export default null;\n");
+  assert.equal(readStamp(s.base.repoDir).version, "9.9.9");
   assert.equal(s.read(s.base.repoDir, "main.js"), "live");
   fs.rmSync(path.join(s.base.repoDir, STAMP));
   assert.equal(run({ ...s.base, command: "install", prune: true }), 0);
@@ -263,7 +264,6 @@ test("end to end on a scratch git repository: the counted version is stamped; an
   git("init", "-q", "-b", "main");
   write("project.json", JSON.stringify({ deliverables: [{ name: "demo", folders: ["demo"], tagPrefix: "demo-v" }] }));
   write("demo/mods/demo/main.js", "1");
-  write(`demo/mods/demo/${STAMP}`, "export default null;\n");
   git("add", "-A"); git("commit", "-q", "-m", "one");
   git("tag", "demo-v2.1.0");
   write("demo/mods/demo/main.js", "2");
@@ -282,13 +282,95 @@ test("end to end on a scratch git repository: the counted version is stamped; an
   assert.equal(readStamp(base.liveDir).version, "2.1.1");
 });
 
-test("the stamp an install writes is a module a mod can import, and Quotr's label reads it", async () => {
-  const s = setup({ "main.js": "x" }, null);
+// --- a failed install: nothing half-done, nothing unrecorded ---
+// What a folder holds, file by file (hidden files too), to compare before and after.
+function snapshot(dir) {
+  const out = {};
+  const walk = (rel) => {
+    const abs = path.join(dir, rel);
+    if (!fs.existsSync(abs)) return;
+    for (const e of fs.readdirSync(abs, { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) { out[`${r}/`] = "dir"; walk(r); } else out[r] = fs.readFileSync(path.join(dir, r), "utf8");
+    }
+  };
+  walk("");
+  return out;
+}
+const failAt = (step, file = null) => (at, f) => {
+  if (at === step && (file === null || f === file)) throw Object.assign(new Error(`EACCES: permission denied (${at})`), { code: "EACCES" });
+};
+const PREVIOUS = JSON.stringify({ name: "demo", version: "1.0.2", commit: "c".repeat(40), short: "ccccccc", digest: "sha256:old", installedAt: "2026-11-01T00:00:00.000Z" });
+
+test("a failure at any step after the live mod starts to change puts every file and the stamp back, and records nothing", () => {
+  const steps = [["backups-root"], ["ledger-open"], ["stamp-temp"], ["backup"], ["copy", "main.js"], ["copy", "lib/new.js"],
+    ["prune", "old/gone.js"], ["stamp-rename"], ["ledger-append"]];
+  for (const [step, file] of steps) {
+    const s = setup({ "main.js": "new", "lib/new.js": "n" },
+      { "main.js": "old", "old/gone.js": "g", [STAMP]: PREVIOUS, ".cache/x": "c", "gpui-kit.d.ts": "t" });
+    fs.writeFileSync(path.join(s.base.backupRoot, LEDGER), "{\"mod\":\"demo\",\"version\":\"1.0.2\"}\n");
+    const live = snapshot(s.base.liveDir), ledger = s.read(s.base.backupRoot, LEDGER);
+    const what = `${step}${file ? ` ${file}` : ""}`;
+    assert.equal(run({ ...s.base, command: "install", prune: true, fault: failAt(step, file) }), 1, what);
+    assert.deepEqual(snapshot(s.base.liveDir), live, `${what}: the live mod is as it was, stamp included`);
+    assert.equal(s.read(s.base.backupRoot, LEDGER), ledger, `${what}: no ledger line`);
+    assert.ok(s.out.some((l) => l.startsWith(`ERR install failed at`) && l.includes("EACCES")), what);
+    assert.ok(s.out.some((l) => /^ERR the live mod is back as it was \(1\.0\.2, ccccccc\); nothing was recorded$/.test(l)), `${what}: ${s.out.join(" | ")}`);
+    assert.ok(!s.out.some((l) => /^stamped/.test(l)), what);
+  }
+});
+
+test("a first install with only added files that fails comes back to no mod, no ledger, no backups folder", () => {
+  for (const [step, file] of [["live-root"], ["stamp-temp"], ["copy", "b.js"], ["stamp-rename"], ["ledger-append"]]) {
+    const s = setup({ "a.js": "a", "b.js": "b", "deep/c.js": "c" }, null);
+    const backupRoot = path.join(s.base.backupRoot, "not-yet");
+    assert.equal(run({ ...s.base, backupRoot, command: "install", fault: failAt(step, file) }), 1, step);
+    assert.equal(fs.existsSync(s.base.liveDir), false, `${step}: the live folder it created is gone`);
+    assert.equal(fs.existsSync(backupRoot), false, `${step}: so is the backups folder and its empty ledger`);
+  }
+  // An existing live mod, only added files, no backup made: they are removed again.
+  const s = setup({ "main.js": "same", "new.js": "n", "sub/new2.js": "n2" }, { "main.js": "same" });
+  const live = snapshot(s.base.liveDir);
+  assert.equal(run({ ...s.base, command: "install", fault: failAt("ledger-append") }), 1);
+  assert.deepEqual(snapshot(s.base.liveDir), live);
+  assert.deepEqual(fs.readdirSync(s.base.backupRoot), [], "the empty ledger it created is gone too");
+});
+
+test("real failures, not injected: an unwritable ledger, a blocked stamp destination, a backups root that is a file", () => {
+  // The ledger is a folder: it can't be opened for append, so nothing in the live mod changes.
+  let s = setup({ "main.js": "new" }, { "main.js": "old", [STAMP]: PREVIOUS });
+  fs.mkdirSync(path.join(s.base.backupRoot, LEDGER));
+  let live = snapshot(s.base.liveDir);
+  assert.equal(run({ ...s.base, command: "install" }), 1);
+  assert.deepEqual(snapshot(s.base.liveDir), live);
+  // stamp.json is a folder: the rename fails after the copy; the copy is undone.
+  s = setup({ "main.js": "new", "added.js": "a" }, { "main.js": "old" });
+  fs.mkdirSync(path.join(s.base.liveDir, STAMP));
+  fs.writeFileSync(path.join(s.base.liveDir, STAMP, "x"), "blocker");
+  live = snapshot(s.base.liveDir);
+  assert.equal(run({ ...s.base, command: "install" }), 1);
+  assert.deepEqual(snapshot(s.base.liveDir), live);
+  assert.equal(readLedger(path.join(s.base.backupRoot, LEDGER)).entries.length, 0);
+  // The backups root is a file.
+  s = setup({ "main.js": "new" }, { "main.js": "old" });
+  const blocked = path.join(s.base.backupRoot, "file");
+  fs.writeFileSync(blocked, "not a folder");
+  live = snapshot(s.base.liveDir);
+  assert.equal(run({ ...s.base, backupRoot: blocked, command: "install" }), 1);
+  assert.deepEqual(snapshot(s.base.liveDir), live);
+});
+
+test("the stamp is computed before the copy and matches what the install leaves; the temporary file never shows", () => {
+  const s = setup({ "main.js": "new", "lib/a.js": "a" }, { "main.js": "old", "local.js": "kept", "gone.js": "g" });
   assert.equal(run({ ...s.base, command: "install" }), 0);
-  const imported = (await import(pathToFileURL(path.join(s.base.liveDir, STAMP)).href)).default;
-  assert.deepEqual(imported, readStamp(s.base.liveDir));
-  const { versionLabel } = await import("../quotr/mods/quotr/installed.js");
-  assert.equal(versionLabel(imported, "Quotr").text, "Quotr 1.0.3 (aaaaaaa)");
+  assert.equal(readStamp(s.base.liveDir).digest, digestOf(s.base.liveDir), "without --prune, live-only files count");
+  fs.writeFileSync(path.join(s.base.liveDir, STAMP_TEMP), "left over by a crash");
+  s.out.length = 0;
+  assert.equal(run({ ...s.base, command: "status" }), 0);
+  assert.ok(!s.out.some((l) => l.includes(STAMP_TEMP)), "status ignores it");
+  assert.equal(run({ ...s.base, command: "install", prune: true }), 0);
+  assert.equal(readStamp(s.base.liveDir).digest, digestOf(s.base.liveDir), "with --prune");
+  assert.equal(s.has(s.base.liveDir, STAMP_TEMP), false, "an install replaces a leftover");
 });
 
 // --- scripts/typecheck.mjs: which TypeScript diagnostics count ---
