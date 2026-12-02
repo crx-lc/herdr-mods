@@ -282,11 +282,11 @@ test("end to end on a scratch git repository: the counted version is stamped; an
   assert.equal(readStamp(base.liveDir).version, "2.1.1");
 });
 
-test("the stamp an install writes is the data Quotr reads: its own parser gives its label", async () => {
+test("the stamp an install writes is the data both mods read: their own parser gives its label", async () => {
   const s = setup({ "main.js": "x" }, null);
   assert.equal(run({ ...s.base, command: "install" }), 0);
   const text = s.read(s.base.liveDir, STAMP);
-  for (const [mod, name] of [["quotr", "Quotr"]]) {
+  for (const [mod, name] of [["quotr", "Quotr"], ["roster", "Roster"]]) {
     const { parseStamp, versionLabel, STAMP_FILE } = await import(`../${mod}/mods/${mod}/installed.js`);
     assert.equal(STAMP_FILE, STAMP);
     assert.equal(versionLabel(parseStamp(text), name).text, `${name} 1.0.3 (aaaaaaa)`);

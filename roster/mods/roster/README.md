@@ -95,8 +95,9 @@ inline panels, with surrounding rows still usable; none covers the sidebar.
   Machine/Context filters, motion preference, the Sound choice and existing Agents-slot controls.
   Active filters always have a reset. Choosing a filter keeps Options open.
   The Options button's tooltip ends with the installed version on a second line,
-  `Roster 0.0.15 (1d42372)` (`Roster dev` in a copy the repository's sync script didn't install);
-  its label, accessible name and look are unchanged.
+  `Roster 0.0.15 (1d42372)`, read as data from the `stamp.json` the repository's sync script writes
+  (`Roster dev` when it is absent, unreadable or malformed; nothing in it ever runs); its label,
+  accessible name and look are unchanged.
 - A machine's + expands the folder form below that machine's header, showing its
   exact target machine. The toolbar + uses the shown Space's machine and places
   the form at that machine; with only this computer listed it sits below the toolbar.
@@ -483,7 +484,7 @@ the current scope; the old Phase 2/#18 gate is retired.
 ## Package inventory and acceptance evidence
 
 From the repository root, run `node scripts/roster-package.mjs`. It prints the
-sorted, repository-relative paths of the 59 installed-folder files that would
+sorted, repository-relative paths of the 58 installed-folder files that would
 ship. It only reads the repository package; it never copies, installs, syncs,
 loads mod code or consults a live App home. No destination options are accepted.
 This is a separate inventory policy, not a dry run of `scripts/sync.mjs` (whose
